@@ -229,6 +229,19 @@
   .sug { color: var(--text-sec); }
   .metrics { grid-template-columns: repeat(5,1fr); }
   .search-wrap input { padding-left: 34px !important; }
+  .modal.modal-lg { max-width: 900px; width: 94vw; }
+  .modal-scroll { max-height: 55vh; overflow: auto; border: 1px solid var(--border); border-radius: 8px; margin: 10px 0; }
+  .ptab { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .ptab th { position: sticky; top: 0; background: var(--bg, #f7f7f5); text-align: left; padding: 8px 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--text-sec); border-bottom: 1px solid var(--border); }
+  .ptab td { padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .ptab tr.cambio td { background: var(--orange-lt); }
+  .ptab select, .ptab input[type=number] { padding: 4px 6px; font-size: 12.5px; border: 1px solid var(--border-md); border-radius: 6px; }
+  .ptab input[type=number] { width: 64px; }
+  .freq-tag { display: inline-block; font-size: 10.5px; font-weight: 600; color: var(--orange-dk); margin-top: 2px; }
+  .toca { font-size: 11px; font-weight: 700; color: var(--green-txt, #1e6b3a); }
+  .notoca { font-size: 11px; color: var(--text-sec); }
+  .modal-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .modal-row .grow { flex: 1; }
   #main-table td { padding: 9px 10px; }
   #main-table thead th { padding: 11px 10px; }
   #main-table .product-name { max-width: 210px; }
@@ -250,6 +263,7 @@
     <div class="topbar-btns">
       <button class="btn btn-sm" id="btn-info">ℹ Metodología</button>
       <button class="btn btn-sm" id="btn-recalc" title="Vuelve a calcular el modelo con los datos de este momento (tarda hasta 2 minutos)">⟳ Recalcular modelo</button>
+      <button class="btn btn-sm" id="btn-param">⚙ Parámetros</button>
       <button class="btn btn-sm" id="btn-csv-top">⬇ Exportar Excel Odoo</button>
       <button class="btn btn-sm btn-orange" id="btn-reload">↻ Actualizar</button>
     </div>
@@ -357,9 +371,45 @@
 
 </div>
 
+<div class="modal-bg" id="modal-param">
+  <div class="modal modal-lg">
+    <h3>Parámetros de compra por proveedor</h3>
+    <p style="font-size:12.5px;color:var(--text-sec);margin:4px 0 0">Cada cuánto se le pide a cada proveedor y cuántos días tarda en entregar. El modelo cubre hasta el siguiente pedido: un proveedor quincenal recibe pedidos para 14 días, uno mensual para 28. En consignación nunca se cubre menos de una campaña (21 días).</p>
+    <div class="modal-row" style="margin-top:10px">
+      <input class="grow" type="text" id="param-buscar" placeholder="Buscar proveedor..." style="padding:7px 10px;border:1px solid var(--border-md);border-radius:8px">
+    </div>
+    <div class="modal-scroll"><table class="ptab"><thead><tr><th>Proveedor</th><th>Compradora</th><th>Esquema</th><th>Frecuencia</th><th>Entrega (días)</th><th>Última OC</th></tr></thead><tbody id="param-body"><tr><td colspan="6">Cargando…</td></tr></tbody></table></div>
+    <div class="modal-row">
+      <span class="grow" id="param-estado" style="font-size:12px;color:var(--text-sec)"></span>
+      <button class="btn btn-sm" id="param-cerrar">Cerrar</button>
+      <button class="btn btn-sm btn-orange" id="param-guardar">Guardar cambios</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-exp">
+  <div class="modal modal-lg">
+    <h3>Exportar Excel para Odoo</h3>
+    <div class="modal-row" style="margin-top:8px">
+      <label style="font-size:12.5px">Compradora</label>
+      <select id="exp-comp" style="padding:6px 8px;border:1px solid var(--border-md);border-radius:8px"><option value="">Todas</option></select>
+      <span class="grow"></span>
+      <button class="btn btn-sm" id="exp-toca">Solo los que toca pedir</button>
+      <button class="btn btn-sm" id="exp-todos">Todos</button>
+      <button class="btn btn-sm" id="exp-ninguno">Ninguno</button>
+    </div>
+    <div class="modal-scroll"><table class="ptab"><thead><tr><th style="width:30px"></th><th>Proveedor</th><th>Compradora</th><th>Frecuencia</th><th>Última OC</th><th>¿Toca?</th><th style="text-align:right">Productos</th><th style="text-align:right">Bultos</th></tr></thead><tbody id="exp-body"></tbody></table></div>
+    <div class="modal-row">
+      <span class="grow" id="exp-resumen" style="font-size:12.5px;font-weight:600"></span>
+      <button class="btn btn-sm" id="exp-cerrar">Cancelar</button>
+      <button class="btn btn-sm btn-orange" id="exp-ok">⬇ Descargar Excel</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-bg" id="modal">
   <div class="modal">
-    <h3>Metodología del modelo v1.3</h3>
+    <h3>Metodología del modelo v1.7</h3>
     <div class="modal-section">
       <h4>Demanda</h4>
       <p>Se mide por fecha de creación del carrito, en ventanas de 21 días (una campaña), con las últimas 6 ventanas. Incluye carritos abiertos descontando la tasa histórica de cancelación real (sin unificaciones). Los días en que el producto estuvo agotado no cuentan como demanda cero: desde el 9-nov-2026 se toman de la foto diaria de inventario (pronosticado ≤ 0 todo el día); antes, de las rachas sin carritos más largas de lo normal para ese producto: la demanda se calcula con los días disponibles. Las ventanas con menos de 80% atendido o menos de 7 días disponibles se excluyen.</p>
@@ -379,10 +429,11 @@
       <p><code>nivel objetivo − (pronosticado + carritos abiertos × tasa de cancelación)</code>, redondeado al múltiplo de caja. Nivel objetivo = demanda diaria × (plazo de entrega + 7) + stock de seguridad, con topes de cobertura.</p>
     </div>
     <div class="modal-section">
-      <h4>Política por esquema</h4>
+      <h4>Política por esquema y frecuencia</h4>
       <ul>
         <li><strong>Venta simple</strong> → servicio 85–95%, stock de seguridad máx. 2–5 días, cobertura máx. 10–14 días tras recibir</li>
         <li><strong>Consignación</strong> → servicio 92–98%, stock de seguridad máx. 7–14 días, cobertura máx. 28–42 días</li>
+        <li><strong>Frecuencia del proveedor</strong> → cada pedido cubre hasta el siguiente: semanal 7 días, quincenal 14, mensual 28 (en consignación, mínimo 21). Se configura en ⚙ Parámetros. «¿Toca?» indica si ya pasó el tiempo desde la última orden de compra (con 3 días de margen).</li>
       </ul>
     </div>
     <div class="modal-section">
@@ -499,6 +550,7 @@ function processData(json) {
       patron: r.patron || '', abc: r.abc || '', pron: num(r.pronosticado),
       demSem: demD * 7, cobD, lt, box, sug, pedEdit: sug, alerta: r.alerta || '', status,
       fecha: r.fecha_calculo || '',
+      freq: num(r.frecuencia_dias) || 7, ultimaOC: r.ultima_oc || '', toca: !(r.toca_pedir === false || r.toca_pedir === 'FALSE' || r.toca_pedir === 'false'),
       agotado: r.agotado === true || r.agotado === 'TRUE' || r.agotado === 'true',
       diasAgot: num(r.dias_agotado), agotAntes: r.agotado_antes_registro === true || r.agotado_antes_registro === 'TRUE' || r.agotado_antes_registro === 'true'
     };
@@ -586,7 +638,7 @@ function renderAll() {
     const qCls = r.pedEdit > 0 ? 'qty-input has-qty' : 'qty-input';
     tr.innerHTML = `
       <td><span class="ref">${esc(r.ref)}</span></td>
-      <td><div class="prov-txt" title="${esc(r.supplier)}">${esc(r.supplier.split(',')[0].trim())}</div></td>
+      <td><div class="prov-txt" title="${esc(r.supplier)}">${esc(r.supplier.split(',')[0].trim())}</div>${r.freq !== 7 ? `<span class="freq-tag">${esc(nombreFrecuencia(r.freq))}</span>` : ''}</td>
       <td><div class="product-name" title="${esc(r.product)}">${esc(r.product)}</div>${r.variant ? `<div class="variant-txt">${esc(r.variant)}</div>` : ''}</td>
       <td>${esqPill}</td>
       <td><span class="tag">${esc(patTxt)} · ${esc(r.abc)}</span></td>
@@ -646,35 +698,81 @@ function showError(msg) {
   document.getElementById('last-update').textContent = 'Error al cargar';
 }
 
-function exportarCSV() {
-  const to = filasVisibles.filter(r => r.pedEdit > 0)
-    .slice().sort((a, b) => a.supplier.localeCompare(b.supplier, 'es') || a.product.localeCompare(b.product, 'es'));
-  if (!to.length) { alert('No hay productos con cantidad a pedir en la vista actual.'); return; }
-  const prov = document.getElementById('fil-prov').value;
-  const provs = new Set(to.map(r => r.supplier)).size;
-  const bultos = to.reduce((s, r) => s + Math.round(r.pedEdit / r.box), 0);
-  if (!confirm(`Se exportarán ${to.length.toLocaleString('es-VE')} productos de ${provs} proveedor(es), ${bultos.toLocaleString('es-VE')} bultos.\n\nSe exporta lo que muestra la tabla con los filtros actuales, en el formato OC PROVEEDORES MASIVO de Odoo. ¿Continuar?`)) return;
+const FRECUENCIAS = [[7, 'Semanal'], [14, 'Quincenal'], [21, 'Cada 3 semanas'], [28, 'Mensual']];
+function nombreFrecuencia(d) { const f = FRECUENCIAS.find(x => x[0] === Number(d)); return f ? f[1] : `Cada ${d} días`; }
+
+// ---------- Exportación por proveedor ----------
+let expSel = new Set();
+function abrirExportar() {
+  const conPedido = allRows.filter(r => r.pedEdit > 0);
+  if (!conPedido.length) { alert('No hay productos con cantidad a pedir.'); return; }
+  const comps = [...new Set(conPedido.map(r => r.compradora))].sort((a, b) => a.localeCompare(b, 'es'));
+  const sel = document.getElementById('exp-comp');
+  const prevComp = document.getElementById('fil-comp').value;
+  sel.innerHTML = '<option value="">Todas</option>' + comps.map(c => `<option>${esc(c)}</option>`).join('');
+  if (comps.includes(prevComp)) sel.value = prevComp;
+  const provFiltro = document.getElementById('fil-prov').value;
+  expSel = new Set(provFiltro ? [provFiltro] : resumenProveedores().filter(p => p.toca).map(p => p.supplier));
+  pintarExportar();
+  document.getElementById('modal-exp').classList.add('open');
+}
+function resumenProveedores() {
+  const comp = document.getElementById('exp-comp').value;
+  const m = new Map();
+  allRows.filter(r => r.pedEdit > 0 && (!comp || r.compradora === comp)).forEach(r => {
+    if (!m.has(r.supplier)) m.set(r.supplier, { supplier: r.supplier, compradora: r.compradora, freq: r.freq, ultimaOC: r.ultimaOC, toca: r.toca, n: 0, bultos: 0 });
+    const x = m.get(r.supplier); x.n++; x.bultos += Math.round(r.pedEdit / r.box);
+  });
+  return [...m.values()].sort((a, b) => a.supplier.localeCompare(b.supplier, 'es'));
+}
+function pintarExportar() {
+  const lista = resumenProveedores();
+  const visibles = new Set(lista.map(p => p.supplier));
+  expSel = new Set([...expSel].filter(s => visibles.has(s)));
+  document.getElementById('exp-body').innerHTML = lista.map(p => `
+    <tr><td><input type="checkbox" data-prov="${esc(p.supplier)}" ${expSel.has(p.supplier) ? 'checked' : ''}></td>
+      <td>${esc(p.supplier)}</td><td>${esc(p.compradora)}</td><td>${esc(nombreFrecuencia(p.freq))}</td>
+      <td>${esc(p.ultimaOC || '—')}</td><td>${p.toca ? '<span class="toca">Sí</span>' : '<span class="notoca">No</span>'}</td>
+      <td style="text-align:right">${p.n.toLocaleString('es-VE')}</td><td style="text-align:right">${p.bultos.toLocaleString('es-VE')}</td></tr>`).join('')
+    || '<tr><td colspan="8">Sin productos a pedir para esta compradora.</td></tr>';
+  document.querySelectorAll('#exp-body input[type=checkbox]').forEach(cb => cb.addEventListener('change', e => {
+    e.target.checked ? expSel.add(e.target.dataset.prov) : expSel.delete(e.target.dataset.prov); resumenExportar();
+  }));
+  resumenExportar();
+}
+function resumenExportar() {
+  const lista = resumenProveedores().filter(p => expSel.has(p.supplier));
+  const n = lista.reduce((s, p) => s + p.n, 0), b = lista.reduce((s, p) => s + p.bultos, 0);
+  document.getElementById('exp-resumen').textContent = `${lista.length} proveedor(es) · ${n.toLocaleString('es-VE')} productos · ${b.toLocaleString('es-VE')} bultos`;
+}
+document.getElementById('exp-comp').addEventListener('change', () => { expSel = new Set(resumenProveedores().filter(p => p.toca).map(p => p.supplier)); pintarExportar(); });
+document.getElementById('exp-toca').addEventListener('click', () => { expSel = new Set(resumenProveedores().filter(p => p.toca).map(p => p.supplier)); pintarExportar(); });
+document.getElementById('exp-todos').addEventListener('click', () => { expSel = new Set(resumenProveedores().map(p => p.supplier)); pintarExportar(); });
+document.getElementById('exp-ninguno').addEventListener('click', () => { expSel = new Set(); pintarExportar(); });
+document.getElementById('exp-cerrar').addEventListener('click', () => document.getElementById('modal-exp').classList.remove('open'));
+document.getElementById('exp-ok').addEventListener('click', () => {
+  const comp = document.getElementById('exp-comp').value;
+  const to = allRows.filter(r => r.pedEdit > 0 && expSel.has(r.supplier) && (!comp || r.compradora === comp))
+    .sort((a, b) => a.supplier.localeCompare(b.supplier, 'es') || a.product.localeCompare(b.product, 'es'));
+  if (!to.length) { alert('Selecciona al menos un proveedor.'); return; }
+  const sufijo = expSel.size === 1 ? '_' + [...expSel][0].split(',')[0].trim().replace(/[^A-Za-z0-9]+/g, '-') : (comp ? '_' + comp.split(' ')[0] : '');
+  generarExcel(to, sufijo);
+  document.getElementById('modal-exp').classList.remove('open');
+});
+
+function generarExcel(to, sufijo) {
   // Formato del archivo "OC PROVEEDORES MASIVO" de compras (Odoo lo valida):
   // una orden por proveedor; Compañía, Proveedor y Moneda solo en la primera línea de cada proveedor.
   const cols = ['Compañía', 'Proveedor', 'Moneda', 'Líneas del pedido/Producto/Referencia', 'Líneas del pedido/Cantidad', 'Líneas del pedido/Impuestos/ID'];
   const rows = [cols, ...to.map((r, i) => {
     const nueva = i === 0 || to[i - 1].supplier !== r.supplier;
-    return [
-      nueva ? 'Productos Aldaba C.A' : '',
-      nueva ? r.supplier : '',
-      nueva ? 'USD' : '',
-      r.ref,
-      Math.round(r.pedEdit / r.box),
-      'l10n_ve_base.tax16purchase'
-    ];
+    return [nueva ? 'Productos Aldaba C.A' : '', nueva ? r.supplier : '', nueva ? 'USD' : '', r.ref, Math.round(r.pedEdit / r.box), 'l10n_ve_base.tax16purchase'];
   })];
-  // Archivo .xlsx idéntico al "OC PROVEEDORES MASIVO" de compras: hoja "Hoja1", referencias y cantidades numéricas.
   const aoa = rows.map((row, ri) => row.map((c, ci) => {
     if (ri > 0 && (ci === 3 || ci === 4) && /^\d+$/.test(String(c))) return Number(c);
     return c === '' ? null : c;
   }));
   const fecha = new Date().toISOString().slice(0,10);
-  const sufijo = prov ? '_' + prov.split(',')[0].trim().replace(/[^A-Za-z0-9]+/g, '-') : '';
   cargarXLSX().then(XLSX => {
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     const wb = XLSX.utils.book_new();
@@ -682,6 +780,87 @@ function exportarCSV() {
     XLSX.writeFile(wb, `OC_PROVEEDORES_MASIVO_${fecha}${sufijo}.xlsx`);
   }).catch(() => alert('No se pudo generar el Excel. Revisa la conexión a internet e intenta de nuevo.'));
 }
+
+// ---------- Parámetros por proveedor ----------
+let paramDatos = [], paramCambios = new Map();
+function llamarScript(params, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const url = getUrl(); if (!url) { reject(new Error('Falta configurar la URL del script.')); return; }
+    const cb = 'ttParam_' + Date.now() + Math.floor(Math.random() * 1000);
+    const s = document.createElement('script');
+    const t = setTimeout(() => { limpiar(); reject(new Error('Tiempo de espera agotado.')); }, timeoutMs || 60000);
+    function limpiar() { clearTimeout(t); delete window[cb]; if (s.parentNode) s.parentNode.removeChild(s); }
+    window[cb] = json => { limpiar(); json.ok ? resolve(json) : reject(new Error(json.error || 'Error en el script')); };
+    s.onerror = () => { limpiar(); reject(new Error('No se pudo conectar con el script.')); };
+    const q = Object.entries(params).map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
+    s.src = url + (url.includes('?') ? '&' : '?') + 'callback=' + cb + '&' + q + '&t=' + Date.now();
+    document.head.appendChild(s);
+  });
+}
+function abrirParametros() {
+  paramCambios = new Map();
+  document.getElementById('param-estado').textContent = '';
+  document.getElementById('param-body').innerHTML = '<tr><td colspan="6">Cargando…</td></tr>';
+  document.getElementById('modal-param').classList.add('open');
+  llamarScript({ accion: 'parametros' }).then(j => { paramDatos = j.proveedores || []; pintarParametros(); })
+    .catch(e => { document.getElementById('param-body').innerHTML = `<tr><td colspan="6">No se pudieron cargar los parámetros: ${esc(e.message)}. Verifica que el Apps Script esté actualizado.</td></tr>`; });
+}
+function pintarParametros() {
+  const q = document.getElementById('param-buscar').value.toLowerCase();
+  const lista = paramDatos.filter(p => !q || String(p.supplier).toLowerCase().includes(q));
+  document.getElementById('param-body').innerHTML = lista.map(p => {
+    const c = paramCambios.get(p.supplier) || {};
+    const f = c.frecuencia ?? p.frecuencia_dias, l = c.lead ?? p.lead_time;
+    return `<tr class="${paramCambios.has(p.supplier) ? 'cambio' : ''}" data-prov="${esc(p.supplier)}">
+      <td>${esc(p.supplier)}</td><td>${esc(p.compradora || '(sin asignar)')}</td>
+      <td>${p.esquema === 'CONSIGNACION' ? '<span class="pill pill-orange">Consignación</span>' : '<span class="pill pill-outline">Venta simple</span>'}</td>
+      <td><select data-campo="frecuencia">${FRECUENCIAS.map(([d, n]) => `<option value="${d}" ${Number(f) === d ? 'selected' : ''}>${n}</option>`).join('')}</select></td>
+      <td><input type="number" min="1" max="60" data-campo="lead" value="${Number(l)}"></td>
+      <td>${esc(p.ultima_oc || '—')}</td></tr>`;
+  }).join('') || '<tr><td colspan="6">Sin resultados.</td></tr>';
+  document.querySelectorAll('#param-body select, #param-body input').forEach(el => el.addEventListener('change', e => {
+    const tr = e.target.closest('tr'); const prov = tr.dataset.prov;
+    const p = paramDatos.find(x => x.supplier === prov);
+    const c = paramCambios.get(prov) || { frecuencia: p.frecuencia_dias, lead: p.lead_time };
+    c[e.target.dataset.campo] = Number(e.target.value);
+    if (c.frecuencia === p.frecuencia_dias && c.lead === p.lead_time) paramCambios.delete(prov); else paramCambios.set(prov, c);
+    tr.className = paramCambios.has(prov) ? 'cambio' : '';
+    document.getElementById('param-estado').textContent = paramCambios.size ? `${paramCambios.size} proveedor(es) con cambios sin guardar` : '';
+  }));
+}
+async function guardarParametros() {
+  if (!paramCambios.size) { alert('No hay cambios para guardar.'); return; }
+  let clave = '';
+  try { clave = sessionStorage.getItem('tt_clave_param') || ''; } catch (e) {}
+  if (!clave) { clave = prompt('Clave para modificar parámetros:') || ''; if (!clave) return; }
+  const btn = document.getElementById('param-guardar'); btn.disabled = true;
+  const est = document.getElementById('param-estado');
+  try {
+    let n = 0;
+    for (const [prov, c] of paramCambios) {
+      est.textContent = `Guardando ${++n} de ${paramCambios.size}…`;
+      const j = await llamarScript({ accion: 'guardar', proveedor: prov, frecuencia: c.frecuencia, lead: c.lead, clave });
+      paramDatos = j.proveedores || paramDatos;
+    }
+    try { sessionStorage.setItem('tt_clave_param', clave); } catch (e) {}
+    paramCambios = new Map(); pintarParametros();
+    est.textContent = 'Cambios guardados.';
+    if (confirm('Parámetros guardados. ¿Recalcular el modelo ahora para que la sugerencia los tome? (tarda hasta 2 minutos)')) {
+      document.getElementById('modal-param').classList.remove('open');
+      loadData(getUrl(), true);
+    }
+  } catch (e) {
+    if (/Clave/.test(e.message)) { try { sessionStorage.removeItem('tt_clave_param'); } catch (x) {} }
+    est.textContent = 'Error: ' + e.message;
+  } finally { btn.disabled = false; }
+}
+document.getElementById('btn-param').addEventListener('click', abrirParametros);
+document.getElementById('param-cerrar').addEventListener('click', () => {
+  if (paramCambios.size && !confirm('Hay cambios sin guardar. ¿Cerrar de todas formas?')) return;
+  document.getElementById('modal-param').classList.remove('open');
+});
+document.getElementById('param-guardar').addEventListener('click', guardarParametros);
+document.getElementById('param-buscar').addEventListener('input', pintarParametros);
 
 let _xlsxPromesa = null;
 function cargarXLSX() {
@@ -694,8 +873,8 @@ function cargarXLSX() {
   });
   return _xlsxPromesa;
 }
-document.getElementById('btn-csv').addEventListener('click', exportarCSV);
-document.getElementById('btn-csv-top').addEventListener('click', exportarCSV);
+document.getElementById('btn-csv').addEventListener('click', abrirExportar);
+document.getElementById('btn-csv-top').addEventListener('click', abrirExportar);
 
 ['search'].forEach(id => document.getElementById(id).addEventListener('input', renderAll));
 ['fil-prov','fil-comp','fil-esq','fil-status','fil-sort'].forEach(id => document.getElementById(id).addEventListener('change', renderAll));
