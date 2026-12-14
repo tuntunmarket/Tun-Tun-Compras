@@ -281,7 +281,7 @@
     </div>
   </div>
 
-  <div class="notice"><span>🔍 Productos con <strong>&nbsp;supplier_available = TRUE</strong> (disponibles en el proveedor), publicados o no: la tienda despublica sola los agotados. El modelo se recalcula solo cada lunes a las 5:00 a. m.; usa <strong>&nbsp;Recalcular modelo&nbsp;</strong> si necesitas los datos de este momento.</span></div>
+  <div class="notice"><span>🔍 Productos con <strong>&nbsp;supplier_available = TRUE</strong> (disponibles en el proveedor), publicados o no: la tienda despublica sola los agotados. Se revisa la fuente cada 15 minutos y se recalcula al detectar un corte nuevo y válido; usa <strong>&nbsp;Recalcular modelo&nbsp;</strong> si necesitas los datos de este momento.</span></div>
 
   <div class="metrics">
     <div class="metric"><div class="metric-label">Productos evaluados</div><div class="metric-val" id="m-prods">—</div><div class="metric-sub" id="m-prods-sub">consignación · venta simple</div></div>
@@ -467,6 +467,41 @@ const URL_KEY = 'tt_modelo_v2_url';
 
 let allRows = [];
 let filasVisibles = [];
+let modeloCorte = null, modeloFecha = null, modeloBase = '', versionModelo = 0;
+let ultimaVigencia = null;
+const corteValido = c => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(c || '')) && Number.isFinite(Date.parse(c.replace(' ', 'T') + ':00-04:00'));
+function evaluarVigencia(v, corte, fecha) {
+  if (!v || v.listo !== true) return {ok:false, mensaje:v && v.motivo ? v.motivo : 'La fuente no está validada.'};
+  if (!corteValido(corte) || !corteValido(v.inventario)) return {ok:false, mensaje:'El corte del inventario no incluye una hora válida. Recalcula el modelo.'};
+  if (corte !== v.inventario) return {ok:false, mensaje:'Corte anterior al último disponible. Recalcula el modelo antes de exportar.'};
+  if (fecha !== String(v.ahora || '').slice(0,10)) return {ok:false, mensaje:'El cálculo pertenece a otro día. Recalcula el modelo.'};
+  return {ok:true, mensaje:'Inventario validado · exportación habilitada'};
+}
+function mostrarVigencia(estado) {
+  ultimaVigencia = estado;
+  const lu = document.getElementById('last-update');
+  lu.textContent = modeloBase + ' · ' + estado.mensaje;
+  lu.style.color = estado.ok ? '' : 'var(--red-txt)';
+}
+async function validarVigencia(avisar = false) {
+  const version = versionModelo, corte = modeloCorte, fecha = modeloFecha;
+  let estado;
+  if (!corteValido(corte)) estado = {ok:false,mensaje:'No hay un corte de inventario válido. Actualiza o recalcula el modelo.'};
+  else {
+    mostrarVigencia({ok:false,mensaje:'Verificando vigencia…'});
+    try {
+      const json = await llamarScript({accion:'vigencia'}, 30000);
+      estado = evaluarVigencia(json.vigencia, corte, fecha);
+    } catch (e) { estado = {ok:false,mensaje:'No se pudo verificar la vigencia de BigQuery. Intenta de nuevo.'}; }
+  }
+  if (version !== versionModelo) {
+    if (avisar) alert('Los datos cambiaron durante la validación. Intenta nuevamente.');
+    return false;
+  }
+  mostrarVigencia(estado);
+  if (!estado.ok && avisar) alert('Exportación bloqueada: ' + estado.mensaje);
+  return estado.ok;
+}
 
 function getUrl() {
   try { return SCRIPT_URL_FIJA || localStorage.getItem(URL_KEY) || ''; } catch (e) { return SCRIPT_URL_FIJA; }
@@ -498,10 +533,13 @@ function showConfig() {
 }
 
 function setBusy(b) {
-  ['btn-reload','btn-recalc'].forEach(id => document.getElementById(id).disabled = b);
+  ['btn-reload','btn-recalc','btn-csv','btn-csv-top','exp-ok'].forEach(id => document.getElementById(id).disabled = b);
 }
 
 function loadData(url, recalcular) {
+  versionModelo++; modeloCorte = null; modeloFecha = null; modeloBase = ''; ultimaVigencia = null;
+  document.getElementById('last-update').style.color = '';
+  document.getElementById('modal-exp').classList.remove('open');
   showLoading(recalcular);
   setBusy(true);
   document.getElementById('last-update').textContent = recalcular ? 'Recalculando el modelo…' : 'Cargando…';
@@ -560,19 +598,12 @@ function processData(json) {
   fillSelect('fil-comp', [...new Set(allRows.map(r => r.compradora))].sort((a,b)=>a.localeCompare(b,'es')), 'Todas');
 
   const fecha = allRows.length ? allRows[0].fecha : '—';
-  const invs = raw.map(r => r.inventario_al).filter(Boolean).sort();
-  const inv = invs.length ? invs[invs.length - 1] : null;
-  let invTxt = 'inventario: sin dato';
-  let viejo = true;
-  if (inv) {
-    const horas = (Date.now() - new Date(inv.replace(' ', 'T') + ':00-04:00').getTime()) / 3600000;
-    viejo = horas > 24;
-    invTxt = `inventario al ${inv}`;
-  }
-  const lu = document.getElementById('last-update');
-  lu.innerHTML = `Cálculo del modelo: ${esc(fecha)} · actualizado ${esc(json.actualizado || '—')} · `
-    + `<span style="${viejo ? 'color:var(--red-txt);font-weight:700' : ''}">${esc(invTxt)}${viejo ? ' ⚠ más de 24 h: presiona Recalcular modelo' : ''}</span>`
-    + ` · ${eligible.length} productos`;
+  const cortes = raw.map(r => r.inventario_al);
+  modeloCorte = cortes.length && cortes.every(c => corteValido(c) && c === cortes[0]) ? cortes[0] : null;
+  modeloFecha = raw.length && raw.every(r => r.fecha_calculo === fecha) ? fecha : null;
+  modeloBase = `Cálculo del modelo: ${fecha} · actualizado ${json.actualizado || '—'} · inventario al ${modeloCorte || 'sin corte válido'} · ${eligible.length} productos`;
+  mostrarVigencia({ok:false,mensaje:'Verificando vigencia…'});
+  void validarVigencia();
   const nC = allRows.filter(r => r.esquema === 'CONSIGNACION').length;
   document.getElementById('m-prods-sub').textContent = `${nC.toLocaleString('es-VE')} consignación · ${(allRows.length - nC).toLocaleString('es-VE')} venta simple`;
 
@@ -703,7 +734,8 @@ function nombreFrecuencia(d) { const f = FRECUENCIAS.find(x => x[0] === Number(d
 
 // ---------- Exportación por proveedor ----------
 let expSel = new Set();
-function abrirExportar() {
+async function abrirExportar() {
+  if (!(await validarVigencia(true))) return;
   const conPedido = allRows.filter(r => r.pedEdit > 0);
   if (!conPedido.length) { alert('No hay productos con cantidad a pedir.'); return; }
   const comps = [...new Set(conPedido.map(r => r.compradora))].sort((a, b) => a.localeCompare(b, 'es'));
@@ -750,7 +782,13 @@ document.getElementById('exp-toca').addEventListener('click', () => { expSel = n
 document.getElementById('exp-todos').addEventListener('click', () => { expSel = new Set(resumenProveedores().map(p => p.supplier)); pintarExportar(); });
 document.getElementById('exp-ninguno').addEventListener('click', () => { expSel = new Set(); pintarExportar(); });
 document.getElementById('exp-cerrar').addEventListener('click', () => document.getElementById('modal-exp').classList.remove('open'));
-document.getElementById('exp-ok').addEventListener('click', () => {
+document.getElementById('exp-ok').addEventListener('click', async () => {
+  const boton = document.getElementById('exp-ok');
+  if (boton.disabled) return;
+  boton.disabled = true;
+  try {
+    if (!(await validarVigencia(true))) return;
+    if (!document.getElementById('modal-exp').classList.contains('open')) return;
   const comp = document.getElementById('exp-comp').value;
   const to = allRows.filter(r => r.pedEdit > 0 && expSel.has(r.supplier) && (!comp || r.compradora === comp))
     .sort((a, b) => a.supplier.localeCompare(b.supplier, 'es') || a.product.localeCompare(b.product, 'es'));
@@ -758,6 +796,7 @@ document.getElementById('exp-ok').addEventListener('click', () => {
   const sufijo = expSel.size === 1 ? '_' + [...expSel][0].split(',')[0].trim().replace(/[^A-Za-z0-9]+/g, '-') : (comp ? '_' + comp.split(' ')[0] : '');
   generarExcel(to, sufijo);
   document.getElementById('modal-exp').classList.remove('open');
+  } finally { boton.disabled = false; }
 });
 
 function generarExcel(to, sufijo) {
