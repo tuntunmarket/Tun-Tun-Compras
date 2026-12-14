@@ -374,11 +374,11 @@
 <div class="modal-bg" id="modal-param">
   <div class="modal modal-lg">
     <h3>Parámetros de compra por proveedor</h3>
-    <p style="font-size:12.5px;color:var(--text-sec);margin:4px 0 0">Cada cuánto se le pide a cada proveedor y cuántos días tarda en entregar. El modelo cubre hasta el siguiente pedido: un proveedor quincenal recibe pedidos para 14 días, uno mensual para 28. En consignación nunca se cubre menos de una campaña (21 días).</p>
+    <p style="font-size:12.5px;color:var(--text-sec);margin:4px 0 0">Selecciona el intervalo entre pedidos de 1 a 8 semanas (7 a 56 días) y el plazo de entrega en días. El modelo considera esta frecuencia en la cobertura. En consignación nunca se cubre menos de una campaña (21 días).</p>
     <div class="modal-row" style="margin-top:10px">
       <input class="grow" type="text" id="param-buscar" placeholder="Buscar proveedor..." style="padding:7px 10px;border:1px solid var(--border-md);border-radius:8px">
     </div>
-    <div class="modal-scroll"><table class="ptab"><thead><tr><th>Proveedor</th><th>Compradora</th><th>Esquema</th><th>Frecuencia</th><th>Entrega (días)</th><th>Última OC</th></tr></thead><tbody id="param-body"><tr><td colspan="6">Cargando…</td></tr></tbody></table></div>
+    <div class="modal-scroll"><table class="ptab"><thead><tr><th>Proveedor</th><th>Compradora</th><th>Esquema</th><th>Frecuencia (semanas)</th><th>Entrega (días)</th><th>Última OC</th></tr></thead><tbody id="param-body"><tr><td colspan="6">Cargando…</td></tr></tbody></table></div>
     <div class="modal-row">
       <span class="grow" id="param-estado" style="font-size:12px;color:var(--text-sec)"></span>
       <button class="btn btn-sm" id="param-cerrar">Cerrar</button>
@@ -398,7 +398,7 @@
       <button class="btn btn-sm" id="exp-todos">Todos</button>
       <button class="btn btn-sm" id="exp-ninguno">Ninguno</button>
     </div>
-    <div class="modal-scroll"><table class="ptab"><thead><tr><th style="width:30px"></th><th>Proveedor</th><th>Compradora</th><th>Frecuencia</th><th>Última OC</th><th>¿Toca?</th><th style="text-align:right">Productos</th><th style="text-align:right">Bultos</th></tr></thead><tbody id="exp-body"></tbody></table></div>
+    <div class="modal-scroll"><table class="ptab"><thead><tr><th style="width:30px"></th><th>Proveedor</th><th>Compradora</th><th>Frecuencia (semanas)</th><th>Última OC</th><th>¿Toca?</th><th style="text-align:right">Productos</th><th style="text-align:right">Bultos</th></tr></thead><tbody id="exp-body"></tbody></table></div>
     <div class="modal-row">
       <span class="grow" id="exp-resumen" style="font-size:12.5px;font-weight:600"></span>
       <button class="btn btn-sm" id="exp-cerrar">Cancelar</button>
@@ -433,7 +433,7 @@
       <ul>
         <li><strong>Venta simple</strong> → servicio 85–95%, stock de seguridad máx. 2–5 días, cobertura máx. 10–14 días tras recibir</li>
         <li><strong>Consignación</strong> → servicio 92–98%, stock de seguridad máx. 7–14 días, cobertura máx. 28–42 días</li>
-        <li><strong>Frecuencia del proveedor</strong> → cada pedido cubre hasta el siguiente: semanal 7 días, quincenal 14, mensual 28 (en consignación, mínimo 21). Se configura en ⚙ Parámetros. «¿Toca?» indica si ya pasó el tiempo desde la última orden de compra (con 3 días de margen).</li>
+        <li><strong>Frecuencia del proveedor</strong> → el intervalo entre pedidos se configura de 1 a 8 semanas (7 a 56 días) y se considera en la cobertura (en consignación, mínimo 21 días). Se configura en ⚙ Parámetros. «¿Toca?» indica si ya pasó el tiempo desde la última orden de compra (con 3 días de margen).</li>
       </ul>
     </div>
     <div class="modal-section">
@@ -698,7 +698,7 @@ function showError(msg) {
   document.getElementById('last-update').textContent = 'Error al cargar';
 }
 
-const FRECUENCIAS = [[7, 'Semanal'], [14, 'Quincenal'], [21, 'Cada 3 semanas'], [28, 'Mensual']];
+const FRECUENCIAS = Array.from({ length: 8 }, (_, i) => [7 * (i + 1), i === 0 ? '1 semana' : `${i + 1} semanas`]);
 function nombreFrecuencia(d) { const f = FRECUENCIAS.find(x => x[0] === Number(d)); return f ? f[1] : `Cada ${d} días`; }
 
 // ---------- Exportación por proveedor ----------
@@ -830,6 +830,7 @@ function pintarParametros() {
 }
 async function guardarParametros() {
   if (!paramCambios.size) { alert('No hay cambios para guardar.'); return; }
+  if ([...paramCambios.values()].some(c => !FRECUENCIAS.some(([d]) => d === Number(c.frecuencia)))) { alert('La frecuencia debe estar entre 1 y 8 semanas.'); return; }
   let clave = '';
   try { clave = sessionStorage.getItem('tt_clave_param') || ''; } catch (e) {}
   if (!clave) { clave = prompt('Clave para modificar parámetros:') || ''; if (!clave) return; }
