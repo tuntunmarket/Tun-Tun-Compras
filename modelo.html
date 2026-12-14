@@ -782,28 +782,53 @@ function generarExcel(to, sufijo) {
 }
 
 // ---------- Parámetros por proveedor ----------
-let paramDatos = [], paramCambios = new Map();
+let paramDatos = [], paramCambios = new Map(), paramCargaId = 0;
 function llamarScript(params, timeoutMs) {
   return new Promise((resolve, reject) => {
     const url = getUrl(); if (!url) { reject(new Error('Falta configurar la URL del script.')); return; }
     const cb = 'ttParam_' + Date.now() + Math.floor(Math.random() * 1000);
     const s = document.createElement('script');
-    const t = setTimeout(() => { limpiar(); reject(new Error('Tiempo de espera agotado.')); }, timeoutMs || 60000);
+    const t = setTimeout(() => { limpiar(); reject(Object.assign(new Error('Tiempo de espera agotado.'), { transitorio: true })); }, timeoutMs || 60000);
     function limpiar() { clearTimeout(t); delete window[cb]; if (s.parentNode) s.parentNode.removeChild(s); }
     window[cb] = json => { limpiar(); json.ok ? resolve(json) : reject(new Error(json.error || 'Error en el script')); };
-    s.onerror = () => { limpiar(); reject(new Error('No se pudo conectar con el script.')); };
+    s.onerror = () => { limpiar(); reject(Object.assign(new Error('No se pudo conectar con el script.'), { transitorio: true })); };
     const q = Object.entries(params).map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
     s.src = url + (url.includes('?') ? '&' : '?') + 'callback=' + cb + '&' + q + '&t=' + Date.now();
     document.head.appendChild(s);
   });
 }
-function abrirParametros() {
-  paramCambios = new Map();
+async function abrirParametros() {
+  const carga = ++paramCargaId;
+  paramDatos = []; paramCambios = new Map();
+  const modal = document.getElementById('modal-param');
+  const body = document.getElementById('param-body');
+  const guardar = document.getElementById('param-guardar');
+  const buscar = document.getElementById('param-buscar');
+  const vigente = () => carga === paramCargaId && modal.classList.contains('open');
   document.getElementById('param-estado').textContent = '';
-  document.getElementById('param-body').innerHTML = '<tr><td colspan="6">Cargando…</td></tr>';
-  document.getElementById('modal-param').classList.add('open');
-  llamarScript({ accion: 'parametros' }).then(j => { paramDatos = j.proveedores || []; pintarParametros(); })
-    .catch(e => { document.getElementById('param-body').innerHTML = `<tr><td colspan="6">No se pudieron cargar los parámetros: ${esc(e.message)}. Verifica que el Apps Script esté actualizado.</td></tr>`; });
+  body.innerHTML = '<tr><td colspan="6">Cargando…</td></tr>';
+  guardar.disabled = true; buscar.disabled = true;
+  modal.classList.add('open');
+  try {
+    let j;
+    try {
+      j = await llamarScript({ accion: 'parametros' });
+    } catch (e) {
+      if (!vigente()) return;
+      if (!e.transitorio) throw e;
+      body.innerHTML = '<tr><td colspan="6">La conexión falló. Reintentando…</td></tr>';
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      if (!vigente()) return;
+      j = await llamarScript({ accion: 'parametros' });
+    }
+    if (!vigente()) return;
+    paramDatos = j.proveedores || []; pintarParametros();
+    guardar.disabled = false; buscar.disabled = false;
+  } catch (e) {
+    if (!vigente()) return;
+    body.innerHTML = `<tr><td colspan="6">No se pudieron cargar los parámetros: ${esc(e.message)} <button type="button" class="btn btn-sm" id="param-reintentar">Reintentar</button></td></tr>`;
+    document.getElementById('param-reintentar').addEventListener('click', abrirParametros);
+  }
 }
 function pintarParametros() {
   const q = document.getElementById('param-buscar').value.toLowerCase();
