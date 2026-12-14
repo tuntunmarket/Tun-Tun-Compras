@@ -549,7 +549,7 @@ function loadData(url, recalcular) {
     cleanup();
     showError(recalcular ? 'El recálculo tardó más de lo esperado. Presiona Actualizar en un minuto.' : 'Tiempo de espera agotado. Verifica la URL del script.');
     setBusy(false);
-  }, recalcular ? 240000 : 30000);
+  }, recalcular ? 240000 : 60000);
   function cleanup() { clearTimeout(timeout); delete window[cbName]; if (script.parentNode) script.parentNode.removeChild(script); }
   window[cbName] = function(json) {
     cleanup(); setBusy(false);
