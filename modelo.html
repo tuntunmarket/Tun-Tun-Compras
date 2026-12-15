@@ -187,6 +187,9 @@
   .state-box .icon { font-size: 3rem; margin-bottom: 1rem; }
   .state-box h3 { font-size: 17px; font-weight: 600; color: var(--text); margin-bottom: .6rem; }
   .state-box p { font-size: 13px; line-height: 1.7; max-width: 440px; margin: 0 auto; }
+  .state-box.state-compact { text-align:left; padding: .85rem 1rem; background:var(--amber-bg); color:var(--amber-txt); border-bottom:1px solid var(--border); }
+  .state-box.state-compact h3 { font-size:13px; color:var(--amber-txt); margin:0 0 .25rem; }
+  .state-box.state-compact p { max-width:none; margin:0; line-height:1.45; }
   .spinner {
     display: inline-block; width: 36px; height: 36px;
     border: 3px solid var(--border); border-top-color: var(--orange);
@@ -264,7 +267,7 @@
       <button class="btn btn-sm" id="btn-info">ℹ Metodología</button>
       <button class="btn btn-sm" id="btn-recalc" title="Vuelve a calcular el modelo con los datos de este momento (tarda hasta 2 minutos)">⟳ Recalcular modelo</button>
       <button class="btn btn-sm" id="btn-param">⚙ Parámetros</button>
-      <button class="btn btn-sm" id="btn-csv-top">⬇ Exportar Excel Odoo</button>
+      <button class="btn btn-sm" id="btn-csv-top" disabled>⬇ Exportar Excel Odoo</button>
       <button class="btn btn-sm btn-orange" id="btn-reload">↻ Actualizar</button>
     </div>
   </div>
@@ -337,7 +340,7 @@
   </div>
 
   <div class="tbl-wrap">
-    <div id="state-area" class="state-box">
+    <div id="state-area" class="state-box" role="status" aria-live="polite">
       <div class="spinner"></div>
       <h3>Cargando sugerencia del modelo…</h3>
     </div>
@@ -365,7 +368,7 @@
   <div class="footer">
     <div class="footer-info" id="footer-count"></div>
     <div class="footer-btns">
-      <button class="btn btn-sm" id="btn-csv">⬇ Exportar Excel Odoo</button>
+      <button class="btn btn-sm" id="btn-csv" disabled>⬇ Exportar Excel Odoo</button>
     </div>
   </div>
 
@@ -402,7 +405,7 @@
     <div class="modal-row">
       <span class="grow" id="exp-resumen" style="font-size:12.5px;font-weight:600"></span>
       <button class="btn btn-sm" id="exp-cerrar">Cancelar</button>
-      <button class="btn btn-sm btn-orange" id="exp-ok">⬇ Descargar Excel</button>
+      <button class="btn btn-sm btn-orange" id="exp-ok" disabled>⬇ Descargar Excel</button>
     </div>
   </div>
 </div>
@@ -469,6 +472,9 @@ let allRows = [];
 let filasVisibles = [];
 let modeloCorte = null, modeloFecha = null, modeloBase = '', versionModelo = 0;
 let ultimaVigencia = null;
+let cargandoModelo = false, exportando = false, modeloFuente = null, modeloActualizado = null;
+let timerReintento = null, reintentos = 0, pausaPorEdicion = false;
+const RETRASOS_REINTENTO = [60, 120, 180, 300, 300, 300];
 const corteValido = c => /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(c || '')) && Number.isFinite(Date.parse(c.replace(' ', 'T') + ':00-04:00'));
 function evaluarVigencia(v, corte, fecha) {
   if (!v || v.listo !== true) return {ok:false, mensaje:v && v.motivo ? v.motivo : 'La fuente no está validada.'};
@@ -477,24 +483,77 @@ function evaluarVigencia(v, corte, fecha) {
   if (fecha !== String(v.ahora || '').slice(0,10)) return {ok:false, mensaje:'El cálculo pertenece a otro día. Recalcula el modelo.'};
   return {ok:true, mensaje:'Inventario validado · exportación habilitada'};
 }
-function mostrarVigencia(estado) {
+function actualizarBloqueoExportacion() {
+  const bloqueada = cargandoModelo || exportando || !ultimaVigencia?.ok || !corteValido(modeloCorte);
+  ['btn-csv','btn-csv-top','exp-ok'].forEach(id => {
+    const btn = document.getElementById(id);
+    btn.disabled = bloqueada;
+    btn.title = bloqueada ? 'La exportación requiere un corte de inventario validado.' : '';
+  });
+}
+function tieneCalculo() { return corteValido(modeloCorte) && !!modeloBase && allRows.length > 0; }
+function tieneEdiciones() { return allRows.some(r => r.pedEdit !== r.sug); }
+function cancelarReintento(reiniciar = false) {
+  if (timerReintento !== null) clearTimeout(timerReintento);
+  timerReintento = null;
+  if (reiniciar) { reintentos = 0; pausaPorEdicion = false; }
+}
+function programarReintento() {
+  if (timerReintento !== null || pausaPorEdicion || reintentos >= RETRASOS_REINTENTO.length || !getUrl()) return;
+  const segundos = RETRASOS_REINTENTO[reintentos];
+  timerReintento = setTimeout(() => {
+    timerReintento = null;
+    if (cargandoModelo || exportando || document.hidden || document.getElementById('modal-param').classList.contains('open') || document.getElementById('modal-exp').classList.contains('open')) {
+      programarReintento(); return;
+    }
+    reintentos++;
+    loadData(getUrl(), false, true); // Consulta el Sheet publicado; no fuerza recálculos.
+  }, (segundos + Math.floor(Math.random() * 10)) * 1000);
+}
+function textoReintento() {
+  if (pausaPorEdicion) return 'Hay ajustes manuales. Revisa tus cantidades y pulsa Actualizar para incorporar el nuevo cálculo.';
+  if (reintentos >= RETRASOS_REINTENTO.length) return 'Pulsa Actualizar para volver a intentar.';
+  return 'Se reintentará automáticamente; también puedes pulsar Actualizar.';
+}
+function avisoConsulta(titulo, mensaje) {
+  const sa = document.getElementById('state-area');
+  sa.classList.add('state-compact');
+  sa.style.display = 'block';
+  sa.innerHTML = `<h3>⚠ ${esc(titulo)}</h3><p>${esc(mensaje)}</p>`;
+  document.getElementById('main-table').style.display = 'table';
+}
+function mostrarVigencia(estado, pendiente = false) {
   ultimaVigencia = estado;
   const lu = document.getElementById('last-update');
-  lu.textContent = modeloBase + ' · ' + estado.mensaje;
+  lu.textContent = (modeloBase ? modeloBase + ' · ' : '') + estado.mensaje;
   lu.style.color = estado.ok ? '' : 'var(--red-txt)';
+  actualizarBloqueoExportacion();
+  if (estado.ok) { cancelarReintento(true); if (tieneCalculo()) showTable(); }
+  else {
+    if (tieneCalculo()) avisoConsulta('Último cálculo disponible • exportación bloqueada',
+      estado.mensaje + (pendiente ? '' : ' ' + textoReintento()));
+    if (!pendiente) {
+      document.getElementById('modal-exp').classList.remove('open');
+      programarReintento();
+    }
+  }
 }
 async function validarVigencia(avisar = false) {
+  if (cargandoModelo || pausaPorEdicion) {
+    if (avisar) alert('Exportación bloqueada: actualiza el modelo y valida el inventario.');
+    return false;
+  }
   const version = versionModelo, corte = modeloCorte, fecha = modeloFecha;
   let estado;
-  if (!corteValido(corte)) estado = {ok:false,mensaje:'No hay un corte de inventario válido. Actualiza o recalcula el modelo.'};
+  if (!corteValido(corte)) estado = {ok:false,mensaje:'No hay un corte de inventario válido. Actualiza el modelo.'};
   else {
-    mostrarVigencia({ok:false,mensaje:'Verificando vigencia…'});
+    mostrarVigencia({ok:false,mensaje:'Verificando vigencia…'}, true);
     try {
       const json = await llamarScript({accion:'vigencia'}, 30000);
       estado = evaluarVigencia(json.vigencia, corte, fecha);
-    } catch (e) { estado = {ok:false,mensaje:'No se pudo verificar la vigencia de BigQuery. Intenta de nuevo.'}; }
+    } catch (e) { estado = {ok:false,mensaje:'No se pudo verificar la vigencia de BigQuery.'}; }
   }
-  if (version !== versionModelo) {
+  if (version !== versionModelo || cargandoModelo) {
     if (avisar) alert('Los datos cambiaron durante la validación. Intenta nuevamente.');
     return false;
   }
@@ -520,10 +579,15 @@ document.getElementById('btn-save-url').addEventListener('click', () => {
   document.getElementById('config-banner').style.display = 'none';
   loadData(v, false);
 });
-document.getElementById('btn-reload').addEventListener('click', () => { const u = getUrl(); u ? loadData(u, false) : showConfig(); });
+document.getElementById('btn-reload').addEventListener('click', () => {
+  const u = getUrl(); if (!u) { showConfig(); return; }
+  if (tieneEdiciones() && !confirm('Actualizar reemplazará tus cantidades ajustadas por la sugerencia publicada. ¿Continuar?')) return;
+  loadData(u, false);
+});
 document.getElementById('btn-recalc').addEventListener('click', () => {
   const u = getUrl(); if (!u) { showConfig(); return; }
-  if (confirm('Recalcular el modelo con los datos de este momento puede tardar hasta 2 minutos. ¿Continuar?')) loadData(u, true);
+  const aviso = tieneEdiciones() ? ' Se reemplazarán tus cantidades ajustadas.' : '';
+  if (confirm('Recalcular el modelo con los datos de este momento puede tardar hasta 2 minutos.' + aviso + ' ¿Continuar?')) loadData(u, true);
 });
 
 function showConfig() {
@@ -533,33 +597,70 @@ function showConfig() {
 }
 
 function setBusy(b) {
-  ['btn-reload','btn-recalc','btn-csv','btn-csv-top','exp-ok'].forEach(id => document.getElementById(id).disabled = b);
+  cargandoModelo = b;
+  ['btn-reload','btn-recalc'].forEach(id => document.getElementById(id).disabled = b);
+  actualizarBloqueoExportacion();
 }
-
-function loadData(url, recalcular) {
-  versionModelo++; modeloCorte = null; modeloFecha = null; modeloBase = ''; ultimaVigencia = null;
-  document.getElementById('last-update').style.color = '';
+function leerCorte(json) {
+  const raw = json?.data;
+  if (!Array.isArray(raw) || !raw.length) return null;
+  const corte = raw[0]?.inventario_al, fecha = raw[0]?.fecha_calculo;
+  return corteValido(corte) && /^\d{4}-\d{2}-\d{2}$/.test(fecha || '') &&
+    raw.every(r => r && r.inventario_al === corte && r.fecha_calculo === fecha)
+    ? {corte, fecha, actualizado: json.actualizado || ''} : null;
+}
+function loadData(url, recalcular, automatico = false) {
+  if (cargandoModelo || exportando || !url) return;
+  cancelarReintento(!automatico);
+  if (modeloFuente && modeloFuente !== url) {
+    allRows = []; filasVisibles = []; modeloCorte = null; modeloFecha = null; modeloBase = ''; modeloActualizado = null; modeloFuente = null;
+    document.getElementById('m-prods-sub').textContent = 'consignación · venta simple';
+    renderAll();
+  }
+  const version = ++versionModelo;
+  ultimaVigencia = null;
   document.getElementById('modal-exp').classList.remove('open');
-  showLoading(recalcular);
   setBusy(true);
-  document.getElementById('last-update').textContent = recalcular ? 'Recalculando el modelo…' : 'Cargando…';
-  const cbName = 'ttModelo_' + Date.now();
+  showLoading(recalcular);
+  const cbName = 'ttModelo_' + Date.now() + '_' + version;
   const script = document.createElement('script');
   const timeout = setTimeout(() => {
-    cleanup();
-    showError(recalcular ? 'El recálculo tardó más de lo esperado. Presiona Actualizar en un minuto.' : 'Tiempo de espera agotado. Verifica la URL del script.');
-    setBusy(false);
+    fallar(recalcular ? 'El recálculo tardó más de lo esperado.' : 'Tiempo de espera agotado.');
   }, recalcular ? 240000 : 60000);
-  function cleanup() { clearTimeout(timeout); delete window[cbName]; if (script.parentNode) script.parentNode.removeChild(script); }
+  let terminado = false;
+  function cleanup() {
+    if (terminado) return false;
+    terminado = true;
+    clearTimeout(timeout);
+    delete window[cbName];
+    if (script.parentNode) script.parentNode.removeChild(script);
+    return version === versionModelo;
+  }
+  function fallar(msg) {
+    if (!cleanup()) return;
+    setBusy(false);
+    showError(msg);
+  }
   window[cbName] = function(json) {
-    cleanup(); setBusy(false);
-    if (!json.ok) { showError(json.error || 'Error en el script'); return; }
+    if (!cleanup()) return;
+    setBusy(false);
+    if (!json?.ok) { showError(json?.error || 'Error en el script'); return; }
+    const info = leerCorte(json);
+    if (!info) { showError('El Sheet aún no tiene un cálculo con un corte uniforme y válido.'); return; }
+    if (automatico && tieneCalculo() && modeloFuente === url) {
+      const mismo = info.corte === modeloCorte && info.fecha === modeloFecha && info.actualizado === modeloActualizado;
+      if (mismo) { void validarVigencia(); return; }
+      if (tieneEdiciones()) {
+        pausaPorEdicion = true;
+        mostrarVigencia({ok:false,mensaje:'Hay un cálculo nuevo disponible.'});
+        return;
+      }
+    }
+    modeloFuente = url;
+    modeloActualizado = info.actualizado;
     processData(json);
   };
-  script.onerror = function() {
-    cleanup(); setBusy(false);
-    showError('No se pudo conectar con el script. Verifica la URL y que esté publicado para "Cualquier persona".');
-  };
+  script.onerror = function() { fallar('No se pudo conectar con el script.'); };
   const sep = url.includes('?') ? '&' : '?';
   script.src = url + sep + 'callback=' + cbName + (recalcular ? '&accion=recalcular' : '') + '&t=' + Date.now();
   document.head.appendChild(script);
@@ -602,13 +703,12 @@ function processData(json) {
   modeloCorte = cortes.length && cortes.every(c => corteValido(c) && c === cortes[0]) ? cortes[0] : null;
   modeloFecha = raw.length && raw.every(r => r.fecha_calculo === fecha) ? fecha : null;
   modeloBase = `Cálculo del modelo: ${fecha} · actualizado ${json.actualizado || '—'} · inventario al ${modeloCorte || 'sin corte válido'} · ${eligible.length} productos`;
-  mostrarVigencia({ok:false,mensaje:'Verificando vigencia…'});
-  void validarVigencia();
   const nC = allRows.filter(r => r.esquema === 'CONSIGNACION').length;
   document.getElementById('m-prods-sub').textContent = `${nC.toLocaleString('es-VE')} consignación · ${(allRows.length - nC).toLocaleString('es-VE')} venta simple`;
 
   showTable();
   renderAll();
+  void validarVigencia();
 }
 
 function fillSelect(id, values, allLabel) {
@@ -712,21 +812,32 @@ function updateMetrics() {
 }
 
 function showLoading(recalcular) {
+  const msg = recalcular ? 'Recalculando el modelo en BigQuery…' : 'Consultando el cálculo publicado…';
+  if (tieneCalculo()) {
+    mostrarVigencia({ok:false,mensaje:msg}, true);
+    return;
+  }
   const sa = document.getElementById('state-area');
+  sa.classList.remove('state-compact');
   sa.style.display = 'block';
-  sa.innerHTML = `<div class="spinner"></div><h3>${recalcular ? 'Recalculando el modelo en BigQuery…' : 'Cargando sugerencia del modelo…'}</h3><p>${recalcular ? 'Puede tardar hasta 2 minutos.' : ''}</p>`;
+  sa.innerHTML = `<div class="spinner"></div><h3>${esc(msg)}</h3><p>${recalcular ? 'Puede tardar hasta 2 minutos.' : ''}</p>`;
   document.getElementById('main-table').style.display = 'none';
+  document.getElementById('last-update').textContent = msg;
 }
 function showTable() {
-  document.getElementById('state-area').style.display = 'none';
+  const sa = document.getElementById('state-area');
+  sa.classList.remove('state-compact');
+  sa.style.display = 'none';
   document.getElementById('main-table').style.display = 'table';
 }
 function showError(msg) {
+  mostrarVigencia({ok:false,mensaje:msg});
+  if (tieneCalculo()) return;
   const sa = document.getElementById('state-area');
+  sa.classList.remove('state-compact');
   sa.style.display = 'block';
-  sa.innerHTML = `<div class="icon">⚠️</div><h3>No se pudieron cargar los datos</h3><p>${esc(msg)}</p>`;
+  sa.innerHTML = `<div class="icon">⚠️</div><h3>No hay un cálculo disponible para mostrar</h3><p>${esc(msg)} ${esc(textoReintento())}</p>`;
   document.getElementById('main-table').style.display = 'none';
-  document.getElementById('last-update').textContent = 'Error al cargar';
 }
 
 const FRECUENCIAS = Array.from({ length: 8 }, (_, i) => [7 * (i + 1), i === 0 ? '1 semana' : `${i + 1} semanas`]);
@@ -784,8 +895,9 @@ document.getElementById('exp-ninguno').addEventListener('click', () => { expSel 
 document.getElementById('exp-cerrar').addEventListener('click', () => document.getElementById('modal-exp').classList.remove('open'));
 document.getElementById('exp-ok').addEventListener('click', async () => {
   const boton = document.getElementById('exp-ok');
-  if (boton.disabled) return;
-  boton.disabled = true;
+  if (boton.disabled || exportando) return;
+  exportando = true;
+  actualizarBloqueoExportacion();
   try {
     if (!(await validarVigencia(true))) return;
     if (!document.getElementById('modal-exp').classList.contains('open')) return;
@@ -796,7 +908,7 @@ document.getElementById('exp-ok').addEventListener('click', async () => {
   const sufijo = expSel.size === 1 ? '_' + [...expSel][0].split(',')[0].trim().replace(/[^A-Za-z0-9]+/g, '-') : (comp ? '_' + comp.split(' ')[0] : '');
   generarExcel(to, sufijo);
   document.getElementById('modal-exp').classList.remove('open');
-  } finally { boton.disabled = false; }
+  } finally { exportando = false; actualizarBloqueoExportacion(); }
 });
 
 function generarExcel(to, sufijo) {
@@ -811,8 +923,9 @@ function generarExcel(to, sufijo) {
     if (ri > 0 && (ci === 3 || ci === 4) && /^\d+$/.test(String(c))) return Number(c);
     return c === '' ? null : c;
   }));
-  const fecha = new Date().toISOString().slice(0,10);
+  const fecha = new Date().toISOString().slice(0,10), version = versionModelo;
   cargarXLSX().then(XLSX => {
+    if (version !== versionModelo || cargandoModelo || !ultimaVigencia?.ok) { alert('El modelo cambió durante la generación. Valida el corte y vuelve a exportar.'); return; }
     const ws = XLSX.utils.aoa_to_sheet(aoa);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Hoja1');
