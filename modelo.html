@@ -1062,5 +1062,32 @@ document.getElementById('modal').addEventListener('click', e => { if (e.target =
 
 function esc(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 </script>
+
+<!-- Asistente de compras: interfaz piloto, sin conexión a servicios -->
+<style>
+#tt-assist-open{position:fixed;bottom:22px;right:22px;z-index:900;background:#173e35;color:white;border:0;border-radius:24px;padding:14px 20px;cursor:pointer;box-shadow:0 4px 18px #0003}
+#tt-assist{position:fixed;right:22px;bottom:78px;width:min(370px,calc(100vw - 44px));max-height:75vh;overflow:auto;background:white;color:#222;border:1px solid #ddd;border-radius:16px;padding:18px;z-index:901;box-shadow:0 8px 32px #0003;font:14px system-ui}
+#tt-assist[hidden]{display:none} #tt-assist button{cursor:pointer;margin:5px 0;padding:8px;border:1px solid #ccc;border-radius:8px;background:white;color:#222} #tt-assist p{margin:10px 0} #tt-assist img{max-width:150px;height:32px;object-fit:contain}
+</style>
+<button id="tt-assist-open" type="button" aria-controls="tt-assist" aria-expanded="false">Asistente de compras</button>
+<aside id="tt-assist" hidden aria-label="Asistente de compras">
+<div style="display:flex;align-items:center;justify-content:space-between"><img id="tt-assist-logo" alt="TunTún Market"><button type="button" id="tt-assist-close" aria-label="Cerrar">×</button></div>
+<h3>Asistente de compras</h3><p><strong>Piloto de interfaz · sin conexión a IA</strong></p>
+<p>Consulta el estado visible de la aplicación o revisa cómo reportar una incidencia.</p>
+<button type="button" id="tt-assist-status">Estado del inventario</button>
+<button type="button" id="tt-assist-export">Estado de exportación</button>
+<button type="button" id="tt-assist-help">Reportar una incidencia</button>
+<p id="tt-assist-answer" role="status" aria-live="polite"></p>
+<p>Responsables: Rebeca Noda e Iñigo Álava. El envío de incidencias y el chat con IA aún no están habilitados.</p>
+</aside>
+<script>
+(()=>{const get=id=>document.getElementById(id), panel=get('tt-assist'), open=get('tt-assist-open'), answer=get('tt-assist-answer');const logo=document.querySelector('.logo-img');if(logo)get('tt-assist-logo').src=logo.src;
+function toggle(show){panel.hidden=!show;open.setAttribute('aria-expanded',String(show));(show?get('tt-assist-close'):open).focus()}
+open.addEventListener('click',()=>toggle(panel.hidden));get('tt-assist-close').addEventListener('click',()=>toggle(false));panel.addEventListener('keydown',e=>{if(e.key==='Escape')toggle(false)});
+get('tt-assist-status').addEventListener('click',()=>{answer.textContent=get('last-update')?.textContent?.trim()||'Estado no disponible. No se ha consultado BigQuery.'});
+get('tt-assist-export').addEventListener('click',()=>{const b=get('btn-csv-top');answer.textContent=!b?'Estado no disponible.':b.disabled?'La exportación está bloqueada. Revisa el aviso de validación del modelo.':'El botón de exportación está habilitado. Aplica las validaciones habituales.'});
+get('tt-assist-help').addEventListener('click',()=>{answer.textContent='Registra el SKU, proveedor, descripción, hora y mensaje de error. Comunícalo a Rebeca o Iñigo. Este piloto no envía mensajes.'});
+})();
+</script>
 </body>
 </html>
